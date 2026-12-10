@@ -6,10 +6,12 @@
 // percentage — a percentage would make every unit free, so five prizes in the
 // cart would all be free. (docs: "Creating the discount".)
 //
-// NOTE on customer targeting: the contract (API 2026-10) specifies
-// `context: { customers: { add: [gid] } }` and says customerSelection is
-// deprecated. If a given API version rejects `context`, switch CUSTOMER_FIELD
-// below to 'customerSelection' with the same shape.
+// NOTE on customer targeting: the discount is open to ALL customers
+// (`context: { all: 'ALL' }` on API 2026-10), NOT locked to the winner. Shopify
+// can only apply a customer-locked code at checkout, but the storefront applies
+// this code on the cart page (before the buyer's email is known), so it must be
+// a product-only, all-customers discount. If a given API version rejects
+// `context`, switch CUSTOMER_FIELD below to 'customerSelection' and `{ all: true }`.
 import crypto from 'node:crypto';
 import { config } from '../../config.js';
 import {
@@ -139,7 +141,7 @@ export async function findOrCreateCustomer({ email, name }) {
 }
 
 // ---- discount -------------------------------------------------------------
-async function createDiscountOnce({ code, customerGid, variant }) {
+async function createDiscountOnce({ code, variant }) {
   const now = new Date();
   const startsAt = new Date(now.getTime() - 60 * 1000).toISOString(); // -1 min for clock drift
   const endsAt = new Date(now.getTime() + config.campaign.discountMinutes * 60 * 1000).toISOString();
@@ -157,7 +159,7 @@ async function createDiscountOnce({ code, customerGid, variant }) {
       items: { products: { productsToAdd: [variant.productGid] } },
       value: { discountAmount: { amount: variant.priceStr, appliesOnEachItem: false } },
     },
-    [CUSTOMER_FIELD]: { customers: { add: [customerGid] } },
+    [CUSTOMER_FIELD]: { all: 'ALL' }, // open to all customers (cart-page compatible)
     appliesOncePerCustomer: true,
     usageLimit: 1,
     combinesWith: { productDiscounts: false, orderDiscounts: false, shippingDiscounts: false },
@@ -194,14 +196,14 @@ async function createDiscountOnce({ code, customerGid, variant }) {
 
 // Create the discount, regenerating the code ONCE if Shopify says it's taken.
 // Returns { code, discountNodeId, endsAt }.
-export async function createDiscount({ code, customerGid, variant }) {
+export async function createDiscount({ code, variant }) {
   try {
-    const r = await createDiscountOnce({ code, customerGid, variant });
+    const r = await createDiscountOnce({ code, variant });
     return { code, ...r };
   } catch (err) {
     if (err instanceof ShopifyDefiniteError && err.codeTaken) {
       const code2 = generateDiscountCode();
-      const r = await createDiscountOnce({ code: code2, customerGid, variant });
+      const r = await createDiscountOnce({ code: code2, variant });
       return { code: code2, ...r };
     }
     throw err;

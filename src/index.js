@@ -1,11 +1,10 @@
-// Entry point: validate config, connect, ensure indexes, start the outbox
-// worker, then listen. Fails fast on any misconfiguration.
+// Entry point: validate config, connect, ensure indexes, then listen. Fails
+// fast on any misconfiguration.
 import mongoose from 'mongoose';
 import { assertConfig, config } from './config.js';
 import { connectMongo } from './db/connect.js';
 import { syncIndexes, verifyIndexes } from './db/syncIndexes.js';
 import { loadDisposableDomains } from './lib/disposableDomains.js';
-import { startOutbox, stopOutbox } from './services/outbox.js';
 import { createApp } from './app.js';
 import { logger } from './lib/logger.js';
 
@@ -28,7 +27,6 @@ async function main() {
     logger.warn({ kind: 'startup', msg: 'indexes still missing after sync', missing });
   }
 
-  startOutbox();
   const app = createApp();
   const server = app.listen(config.server.port, () =>
     logger.info({
@@ -44,7 +42,6 @@ async function main() {
 
   async function shutdown(signal) {
     logger.info({ kind: 'shutdown', signal });
-    stopOutbox();
     server.close();
     await mongoose.disconnect().catch(() => {});
     process.exit(0);

@@ -99,15 +99,12 @@ export async function releaseClaim(claim, day) {
   });
 }
 
-export async function markClaimWon(claim, { customerGid, discountNodeId, discountCode, expiresAt }) {
+export async function markClaimWon(claim, { discountNodeId, discountCode, expiresAt }) {
   claim.status = CLAIM_STATUS.WON;
-  claim.customer_gid = customerGid;
   claim.discount_node_id = discountNodeId;
   claim.discount_code = discountCode;
   claim.discount_expires_at = expiresAt;
   claim.won_at = new Date();
-  claim.confirmation_status = 'pending';
-  claim.confirmation_next_attempt_at = new Date();
   await claim.save();
 }
 
