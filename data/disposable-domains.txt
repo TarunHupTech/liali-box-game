@@ -1,0 +1,37 @@
+# Disposable / throwaway e-mail domains. One per line; # starts a comment.
+# Loaded once at boot. Matching also covers sub-domains (a message to
+# foo.mailinator.com matches mailinator.com). This is a pinned starter list —
+# keep it maintained; a larger community list can be dropped in wholesale.
+mailinator.com
+guerrillamail.com
+guerrillamail.info
+guerrillamail.biz
+sharklasers.com
+grr.la
+10minutemail.com
+10minutemail.net
+temp-mail.org
+tempmail.com
+tempmailo.com
+throwawaymail.com
+yopmail.com
+yopmail.fr
+getnada.com
+nada.email
+dispostable.com
+trashmail.com
+trashmail.de
+maildrop.cc
+mailnesia.com
+fakeinbox.com
+mohmal.com
+mailcatch.com
+emailondeck.com
+spam4.me
+mytemp.email
+discard.email
+tempinbox.com
+burnermail.io
+moakt.com
+tmail.ws
+inboxkitten.com

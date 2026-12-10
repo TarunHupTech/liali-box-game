@@ -1,0 +1,24 @@
+{
+  "name": "liali-mystery-box-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Christmas Mystery Box backend (MERN). Emails a one-time code, verifies it, and creates one Shopify discount that makes the prize free for the winner. Implements docs/mystery-box-api.md.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "sync-indexes": "node scripts/sync-indexes.js",
+    "smoke": "node scripts/smoke.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5",
+    "nodemailer": "^10.6.4",
+    "ulid": "^2.3.0"
+  }
+}
