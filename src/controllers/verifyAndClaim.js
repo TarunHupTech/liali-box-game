@@ -24,6 +24,7 @@ import {
 import {
   generateDiscountCode,
   lookupPrizeVariant,
+  findOrCreateCustomer,
   createDiscount,
   lookupDiscountByCode,
 } from '../services/shopify/discount.js';
@@ -163,13 +164,14 @@ async function claimAndRespond({ row, p, emailNormalized, phone_e164, ctx, res, 
     throw err; // email/phone_already_claimed, prize_limit_reached
   }
 
-  // ---- step 10: create the discount (discountCodeBasicCreate) ------------
-  // Open to ALL customers (not locked to the winner) so the storefront can
-  // apply it on the cart page. No Shopify customer is created per winner.
-  let variant, created;
+  // ---- step 10: create the discount (customer + discountCodeBasicCreate) --
+  // Locked to the winner: find the Shopify customer by the winner's email, or
+  // create one if the email isn't in Shopify yet, then limit the code to them.
+  let variant, customerGid, created;
   try {
     variant = await lookupPrizeVariant();
-    created = await createDiscount({ code: discountCode, variant });
+    customerGid = await findOrCreateCustomer({ email: row.email, name: row.name });
+    created = await createDiscount({ code: discountCode, customerGid, variant });
   } catch (err) {
     // Timeout / 5xx: the discount MAY have been created — look it up first.
     if (err instanceof ShopifyTransientError) {
@@ -177,7 +179,7 @@ async function claimAndRespond({ row, p, emailNormalized, phone_e164, ctx, res, 
       const nodeId = await lookupDiscountByCode(codeToCheck);
       if (nodeId) {
         const endsAt = new Date(Date.now() + config.campaign.discountMinutes * 60_000);
-        await finishWin({ row, claim, discountNodeId: nodeId, code: codeToCheck, endsAt });
+        await finishWin({ row, claim, customerGid, discountNodeId: nodeId, code: codeToCheck, endsAt });
         return successValues(res, codeToCheck, endsAt, ctx, log, 'won_recovered');
       }
     }
@@ -192,12 +194,12 @@ async function claimAndRespond({ row, p, emailNormalized, phone_e164, ctx, res, 
 
   // ---- step 11: mark won -------------------------------------------------
   const endsAt = new Date(created.endsAt);
-  await finishWin({ row, claim, discountNodeId: created.discountNodeId, code: created.code, endsAt });
+  await finishWin({ row, claim, customerGid, discountNodeId: created.discountNodeId, code: created.code, endsAt });
   return successValues(res, created.code, endsAt, ctx, log, 'won');
 }
 
-async function finishWin({ row, claim, discountNodeId, code, endsAt }) {
-  await markClaimWon(claim, { discountNodeId, discountCode: code, expiresAt: endsAt });
+async function finishWin({ row, claim, customerGid, discountNodeId, code, endsAt }) {
+  await markClaimWon(claim, { customerGid, discountNodeId, discountCode: code, expiresAt: endsAt });
   row.status = STATUS.WON;
   row.discount_code = code;
   row.discount_expires_at = endsAt;
