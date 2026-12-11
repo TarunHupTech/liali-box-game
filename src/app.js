@@ -1,8 +1,10 @@
 // Express app factory. Middleware order matters:
-//   cors -> requestContext -> coarse rate limit -> body parser -> routes
+//   cors -> requestContext -> [Shopify webhook] -> coarse rate limit -> body parser -> routes
 // CORS is first (before the body parser and rate limiters) so every reply,
 // including 400/429/500, carries the CORS headers. (docs: "Requests, responses
-// and CORS".)
+// and CORS".) The Shopify webhook sits before the rate limiter and the JSON
+// parser: its signature covers the RAW body, and Shopify's deliveries must not
+// be rate limited (it deletes a subscription that keeps failing).
 import express from 'express';
 import mongoose from 'mongoose';
 import { config } from './config.js';
@@ -12,6 +14,7 @@ import { coarseRateLimit } from './middleware/coarseRateLimit.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { isTransactionsEnabled } from './db/connect.js';
 import mysteryBoxRoutes from './routes/mysteryBox.js';
+import { shopifyWebhook } from './controllers/shopifyWebhook.js';
 
 export function createApp() {
   const app = express();
@@ -21,6 +24,7 @@ export function createApp() {
 
   app.use(cors);
   app.use(requestContext);
+  app.post('/webhooks/shopify', express.raw({ type: () => true, limit: '2mb' }), shopifyWebhook);
   app.use(coarseRateLimit);
   app.use(express.json({ limit: '16kb' }));
 

@@ -9,7 +9,9 @@
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "sync-indexes": "node scripts/sync-indexes.js",
-    "smoke": "node scripts/smoke.js"
+    "smoke": "node scripts/smoke.js",
+    "register-webhooks": "node scripts/register-webhooks.js",
+    "reconcile-rewards": "node scripts/reconcile-rewards.js"
   },
   "engines": {
     "node": ">=18"

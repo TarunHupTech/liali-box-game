@@ -111,6 +111,7 @@ export const config = {
     sendPerEmail10min: num(process.env.MB_RL_SEND_PER_EMAIL_10MIN, 3),
     sendPerEmailDay: num(process.env.MB_RL_SEND_PER_EMAIL_DAY, 10),
     verifyPerIp10min: num(process.env.MB_RL_VERIFY_PER_IP_10MIN, 20),
+    recordPerIp10min: num(process.env.MB_RL_RECORD_PER_IP_10MIN, 20),
     coarsePerIpMin: num(process.env.MB_RL_COARSE_PER_IP_MIN, 60),
     redisUrl: str(process.env.MB_REDIS_URL),
   },
@@ -135,6 +136,31 @@ export const config = {
     adminToken: str(process.env.SHOP_ADMIN_TOKEN),
     apiVersion: str(process.env.SHOP_API_VERSION, '2026-10'),
     mockVariantPrice: str(process.env.MB_MOCK_VARIANT_PRICE, '499.00'),
+  },
+
+  // Next-order reward for players who lose: a 10% code for their next order,
+  // earned by placing an order the same campaign day (README, "Next-order
+  // reward for losers").
+  reward: {
+    enabled: bool(process.env.MB_REWARD_ENABLED, false), // off by default: deploying this changes nothing until switched on
+    percent: num(process.env.MB_REWARD_PERCENT, 10), // whole-order percentage
+    validDays: num(process.env.MB_REWARD_VALID_DAYS, 30),
+    codePrefix: str(process.env.MB_REWARD_CODE_PREFIX, 'LIALI-THANKS-'),
+    minOrderTotal: num(process.env.MB_REWARD_MIN_ORDER_TOTAL, 0), // order total must be GREATER than this (shop currency)
+    acceptTestOrders: bool(process.env.MB_REWARD_ACCEPT_TEST_ORDERS, false),
+    cartAttribute: '_mystery_box_play', // must equal the theme's attribute name
+    titlePrefix: 'Mystery Box thank-you',
+    emailSubject: str(process.env.MB_MAIL_REWARD_SUBJECT, ''), // blank = "Thank you — here's 10% off your next Liali order"
+    // Safety net for missed/late webhooks: re-read recently updated orders from the Admin API
+    // (needs read_orders, like the webhooks). 0 turns it off.
+    reconcileMinutes: num(process.env.MB_REWARD_RECONCILE_MINUTES, 30),
+    reconcileLookbackHours: num(process.env.MB_REWARD_RECONCILE_LOOKBACK_HOURS, 48),
+  },
+
+  webhooks: {
+    // Comma-separated list, so a rotated key or both signing keys (app secret + admin webhook key) can be accepted.
+    secrets: str(process.env.SHOPIFY_WEBHOOK_SECRET).split(',').map((s) => s.trim()).filter(Boolean),
+    publicUrl: str(process.env.MB_PUBLIC_URL).replace(/\/+$/, ''), // used only by scripts/register-webhooks.js
   },
 };
 
@@ -194,6 +220,27 @@ export function assertConfig() {
     if (config.isProduction) errors.push('MB_SHOPIFY_MODE=mock is not allowed in production');
   } else {
     errors.push(`MB_SHOPIFY_MODE must be "live" or "mock" (got "${config.shopify.mode}")`);
+  }
+
+  // Only checked when switched on, so a deploy with the reward off never
+  // refuses to start because of it.
+  const r = config.reward;
+  if (r.enabled) {
+    if (!config.webhooks.secrets.length)
+      errors.push('SHOPIFY_WEBHOOK_SECRET is required when MB_REWARD_ENABLED=true');
+    if (!(r.percent > 0 && r.percent <= 100))
+      errors.push(`MB_REWARD_PERCENT must be > 0 and <= 100 (got ${r.percent})`);
+    if (!(Number.isInteger(r.validDays) && r.validDays >= 1))
+      errors.push(`MB_REWARD_VALID_DAYS must be a whole number >= 1 (got ${r.validDays})`);
+    if (!/^[A-Z0-9-]{1,20}$/.test(r.codePrefix))
+      errors.push(`MB_REWARD_CODE_PREFIX must be 1-20 of A-Z, 0-9 and "-" (uppercase) (got "${r.codePrefix}")`);
+    if (!(r.minOrderTotal >= 0))
+      errors.push(`MB_REWARD_MIN_ORDER_TOTAL must be >= 0 (got ${r.minOrderTotal})`);
+    if (!(r.reconcileMinutes === 0 || r.reconcileMinutes >= 5))
+      errors.push(`MB_REWARD_RECONCILE_MINUTES must be 0 (off) or >= 5 (got ${r.reconcileMinutes})`);
+    // read_orders only sees the last 60 days of orders.
+    if (!(r.reconcileLookbackHours >= 1 && r.reconcileLookbackHours <= 1400))
+      errors.push(`MB_REWARD_RECONCILE_LOOKBACK_HOURS must be 1-1400 (got ${r.reconcileLookbackHours})`);
   }
 
   if (errors.length) {

@@ -18,3 +18,9 @@ export function sendError(res, appError) {
   const status = appError.httpStatus ?? 200;
   return res.status(status).json(errorBody(appError.code, appError.extra));
 }
+
+// Shopify webhooks: Shopify reads only the HTTP status (2xx = delivered,
+// anything else = retry later), so the body is just {ok}.
+export function sendWebhookStatus(res, status) {
+  return res.status(status).json({ ok: status >= 200 && status < 300 });
+}

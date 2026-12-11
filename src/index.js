@@ -1,5 +1,6 @@
 // Entry point: validate config, connect, ensure indexes, then listen. Fails
-// fast on any misconfiguration.
+// fast on any misconfiguration. After listening it starts the next-order
+// reward worker (a no-op while MB_REWARD_ENABLED is off).
 import mongoose from 'mongoose';
 import { assertConfig, config } from './config.js';
 import { connectMongo } from './db/connect.js';
@@ -7,6 +8,7 @@ import { syncIndexes, verifyIndexes } from './db/syncIndexes.js';
 import { loadDisposableDomains } from './lib/disposableDomains.js';
 import { createApp } from './app.js';
 import { logger } from './lib/logger.js';
+import { startRewardWorker } from './services/rewards/worker.js';
 
 async function main() {
   assertConfig();
@@ -28,7 +30,7 @@ async function main() {
   }
 
   const app = createApp();
-  const server = app.listen(config.server.port, () =>
+  const server = app.listen(config.server.port, () => {
     logger.info({
       kind: 'startup',
       msg: 'listening',
@@ -37,8 +39,10 @@ async function main() {
       shopify_mode: config.shopify.mode,
       email_mode: config.email.mode,
       disposable_domains: disposableCount,
-    })
-  );
+      reward_enabled: config.reward.enabled,
+    });
+    startRewardWorker(); // logs only when the reward is switched on
+  });
 
   async function shutdown(signal) {
     logger.info({ kind: 'shutdown', signal });

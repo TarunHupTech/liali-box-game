@@ -135,3 +135,42 @@ export function validateVerify(body) {
     shop: body.shop,
   };
 }
+
+// --- record-loss (next-order reward) ---------------------------------------
+// customer_email_hash is the theme's sha256 of a logged-in shopper's email
+// (64 hex chars) or empty; played_at is the browser's ms epoch, used ONLY to
+// refuse a late retry of yesterday's game (never trusted for anything else).
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
+export function validateRecordLoss(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw badRequest('body not an object');
+
+  const play_token = validatePlayToken(body.play_token);
+
+  const h = body.customer_email_hash;
+  let customer_email_hash = null;
+  if (h !== undefined && h !== null && h !== '') {
+    if (!isStr(h) || !SHA256_HEX_RE.test(h))
+      throw badRequest('customer_email_hash must be empty or 64 hex characters');
+    customer_email_hash = h.toLowerCase();
+  }
+
+  const p = body.played_at;
+  let played_at = null;
+  if (p !== undefined && p !== null) {
+    if (typeof p !== 'number' || !Number.isFinite(p))
+      throw badRequest('played_at must be a number (ms epoch) or null');
+    played_at = p;
+  }
+
+  validateConfigMatch(body);
+
+  return {
+    play_token,
+    product_id: body.product_id,
+    variant_id: body.variant_id,
+    shop: body.shop,
+    customer_email_hash,
+    played_at,
+  };
+}

@@ -16,7 +16,7 @@ discount code that makes the prize free for that winner.
 | | |
 |---|---|
 | **Base URL** | `{API_BASE_URL}` — provided after deploy. Local theme dev: `http://localhost:8080` |
-| **Endpoints** | `POST {API_BASE_URL}/mystery-box/send-otp`<br>`POST {API_BASE_URL}/mystery-box/verify-otp-and-claim` |
+| **Endpoints** | `POST {API_BASE_URL}/mystery-box/send-otp`<br>`POST {API_BASE_URL}/mystery-box/verify-otp-and-claim`<br>`POST {API_BASE_URL}/mystery-box/record-loss` (next-order reward, §11) |
 | **Content-Type** | `application/json` (request and response) |
 | **Auth / cookies** | None. Do **not** send credentials, cookies, or `Authorization`. |
 | **CORS** | Exact-origin allow-list. Your page's origin must be on it. |
@@ -37,6 +37,7 @@ on the status code:
 - Success → `{ "ok": true, ... }`
 - Expected failure → `{ "ok": false, "error": "<code>", ... }` (still HTTP 200)
 - **400** → malformed request body (a bug in the frontend payload): `{ "ok": false, "error": "invalid_payload" }`
+  (a well-formed body with the wrong `product_id` / `variant_id` / `shop` is the same error with HTTP **200**)
 - **500** → server crash: `{ "ok": false, "error": "server_error" }`
 
 ```js
@@ -290,11 +291,12 @@ Suggested UI handling:
 
 | `error` | Endpoint | Meaning | Suggested UI |
 |---|---|---|---|
-| `invalid_payload` | both | Malformed body / wrong product·variant·shop (**HTTP 400**) | Generic error; this is a frontend bug — log it |
+| `invalid_payload` | all | **HTTP 400**: malformed body — a missing or wrong-type field, or one outside its format (`name` 2–60 chars, digits-only `country_code`, `play_token`, `customer_email_hash`, `played_at`). **HTTP 200**: a well-formed body whose `product_id` / `variant_id` / `shop` does not match the backend's config, or (verify) a code of the wrong length | Generic error; this is a frontend/config bug — log it. On record-loss: plain lose screen, no offer |
 | `invalid_email` | send-otp | Email malformed or disposable domain | Inline: "Enter a valid email" |
 | `invalid_phone` | both | Phone fails the country pattern | Inline on the phone field |
-| `rate_limited` | both | Too many requests (see §9) | "Please wait a moment and try again" |
+| `rate_limited` | all | Too many requests (see §9) | "Please wait a moment and try again" (record-loss: lose screen without the offer for now; it may retry later) |
 | `campaign_ended` | send-otp | Outside the campaign window | Close/disable the popup with a message |
+| `campaign_ended` | record-loss | Outside the campaign window | Plain lose screen ("better luck next time"), no offer |
 | `prize_limit_reached` | both | All prizes (or today's) gone / out of stock | "All prizes claimed" |
 | `email_already_claimed` | both | This email already won | "You've already claimed your prize" |
 | `phone_already_claimed` | both | This phone already won | Same as above |
@@ -303,7 +305,8 @@ Suggested UI handling:
 | `expired_otp` | verify | Code expired / session too old | "Code expired — resend a new one" |
 | `too_many_attempts` | verify | Out of attempts for this code | Offer "Resend code" (new code resets attempts) |
 | `discount_create_failed` | verify | Couldn't create the discount | "Something went wrong — try again" (retry same otp_id+code) |
-| `server_error` | both | Unexpected crash (**HTTP 500**) | Generic error + retry |
+| `offer_unavailable` | record-loss | No next-order offer for this play (reward switched off, the play token was a win, or the first record of an earlier day's game, see §11) | Show the plain "better luck next time" message, no offer |
+| `server_error` | all | Unexpected crash (**HTTP 500**) | Generic error + retry |
 
 ---
 
@@ -317,6 +320,7 @@ In-memory limits (approximate; tune server-side). On a hit you get
 | send-otp per IP | 5 / 10 min |
 | send-otp per email | 3 / 10 min, 10 / day |
 | verify per IP | 20 / 10 min |
+| record-loss per IP | 20 / 10 min |
 | Any request per IP (coarse) | 60 / min |
 
 ---
@@ -326,3 +330,72 @@ In-memory limits (approximate; tune server-side). On a hit you get
 Backend can run with `MB_EMAIL_MODE=console`, where the code is printed to the
 server log instead of emailed — handy for frontend testing without real inboxes.
 Ask backend for a dev base URL + the constants above to wire up the popup.
+
+---
+
+## 11. `POST /mystery-box/record-loss` (next-order reward)
+
+Call it once when the shopper **loses** (never on a win). If the shopper then
+orders the same campaign day, they get an email with a code for
+`percent`% off their next order. The backend decides everything else from the
+order (Shopify webhook): the popup only records the loss and tags the cart.
+
+### Request body
+
+| Field | Type | Notes |
+|---|---|---|
+| `play_token` | string | Same token as for send-otp (same rules) |
+| `product_id`, `variant_id`, `shop` | strings | Same values as the other endpoints |
+| `customer_email_hash` | string, optional | Logged-in shopper only: lowercase hex SHA-256 of `email.trim().toLowerCase()` (64 chars). Omit, `null` or `""` when not logged in. Anything else → 400 |
+| `played_at` | number, optional | `Date.now()` at the losing pick (ms). Omit or `null` if unknown. Anything but a number → 400. Only used for the stale check below |
+
+### Success response
+
+```json
+{
+  "ok": true,
+  "play_id": "mbp_0123456789abcdef0123456789abcdef",
+  "percent": 10,
+  "order_before": "2026-12-11T20:00:00.000Z",
+  "order_before_in": 41520,
+  "valid_days": 30,
+  "cart_attribute": "_mystery_box_play"
+}
+```
+
+- `order_before` is the deadline: the next midnight in the campaign timezone
+  (`MB_TIMEZONE`, e.g. Asia/Dubai) after the play was first recorded, by the
+  server's clock. `order_before_in` is the same deadline as whole seconds from
+  the server's current time (rounded down, never below 0): base a countdown or
+  the "offer still open" check on it (`Date.now() + order_before_in * 1000`)
+  rather than on the device clock, which may be wrong.
+- Write `play_id` into the cart attribute named `cart_attribute` with
+  `POST /cart/update.js {"attributes": {"_mystery_box_play": "<play_id>"}}`
+  **before checkout opens**, and keep re-tagging new carts until the deadline.
+  After that, stop. The attribute is not private (only keys starting with `__`
+  are): the buyer may see it at checkout or on the order status page. Its value
+  is an opaque id, never a code.
+- Replays are safe: the same `play_token` always returns the same `play_id`
+  and the same `order_before` (a retry the next day does not move the
+  deadline); `order_before_in` is then 0 once the deadline has passed.
+- **Stale first record**: a first call (no play stored yet for this
+  `play_token`) is refused with `offer_unavailable` when `played_at` plus 15
+  minutes is still on an earlier campaign day than the server's today. The 15
+  minutes cover a device clock running a few minutes behind and a game that
+  ends just after midnight: a 23:50 game recorded at 00:05 is accepted (and
+  gets the new day's deadline); a 23:40 game retried the next morning is not.
+  A missing or future `played_at` is never stale.
+- **Logged in after playing**: call record-loss again, once, with the same
+  `play_token` and `customer_email_hash` (same day, while the offer is open).
+  The backend adds the hash to the stored play if it has none yet and returns
+  the same play; nothing else changes. An order placed with that account's
+  email then matches the play even without the cart attribute (another device,
+  "Buy it now").
+
+### Errors
+
+`invalid_payload` (400 for a malformed body, 200 for a wrong product/variant/shop),
+`rate_limited`, `campaign_ended`, `offer_unavailable`, `server_error` (see §8).
+On any failure show the normal "no luck" lose screen without the offer
+(`campaign_ended` included).
+

@@ -14,6 +14,9 @@ export const ERROR = Object.freeze({
   EXPIRED_OTP: 'expired_otp',
   TOO_MANY_ATTEMPTS: 'too_many_attempts',
   DISCOUNT_CREATE_FAILED: 'discount_create_failed',
+  // record-loss: no next-order offer for this play (reward off, the play was a
+  // win, or a late retry of yesterday's game). Final: the popup does not retry.
+  OFFER_UNAVAILABLE: 'offer_unavailable',
   SERVER_ERROR: 'server_error',
 });
 
@@ -29,4 +32,16 @@ export const STATUS = Object.freeze({
 export const CLAIM_STATUS = Object.freeze({
   RESERVED: 'reserved',
   WON: 'won',
+});
+
+// Row status values for mb_rewards (the next-order reward for losers).
+export const REWARD_STATUS = Object.freeze({
+  RECEIVED: 'received', // order stored from the webhook, not yet checked
+  GRANTED: 'granted', // eligible; this row holds the customer's one reward; code chosen, not yet in Shopify
+  CODE_CREATED: 'code_created', // discount exists in Shopify, email not sent yet
+  SENT: 'sent', // emailed (final unless the order is cancelled)
+  INELIGIBLE: 'ineligible', // final, see `reason`
+  DEACTIVATED: 'deactivated', // order cancelled before the code was used; code switched off (final)
+  USED_BEFORE_CANCEL: 'used_before_cancel', // order cancelled after the code was used (final, alert)
+  FAILED: 'failed', // gave up after retries (final, alert; keeps `granted` so nobody gets a second code)
 });

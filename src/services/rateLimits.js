@@ -1,5 +1,5 @@
 // The specific per-IP / per-email rate limits (docs: send-otp check 2, verify
-// step 1). These run INSIDE the controller flow, after shape validation, in the
+// step 1, record-loss). These run INSIDE the controller flow, after shape validation, in the
 // order the contract lists. The campaign-wide daily e-mail budget lives in the
 // counters collection, not here (see services/counters.js).
 import { config } from '../config.js';
@@ -27,4 +27,10 @@ export function checkSendRateLimits({ ip, emailNormalized, day }) {
 export function checkVerifyRateLimits({ ip }) {
   const rl = config.rateLimits;
   enforce(`verify:ip:${ip}`, TEN_MIN, rl.verifyPerIp10min, 'verify_ip_10min');
+}
+
+// record-loss (next-order reward): one call per lost game, plus page-load retries.
+export function checkRecordRateLimits({ ip }) {
+  const rl = config.rateLimits;
+  enforce(`record:ip:${ip}`, TEN_MIN, rl.recordPerIp10min, 'record_ip_10min');
 }
