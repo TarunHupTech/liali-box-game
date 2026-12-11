@@ -1,10 +1,12 @@
 // Shopify discount creation (verify step 10 + "Creating the discount").
 //
-// The prize product and price always come from the campaign config and Shopify,
-// NEVER from the request. We use a FIXED discount amount equal to the variant
-// price with appliesOnEachItem:false (comes off once per order), never a
-// percentage — a percentage would make every unit free, so five prizes in the
-// cart would all be free. (docs: "Creating the discount".)
+// The prize product always comes from the campaign config and Shopify, NEVER
+// from the request. The code is 100% off the prize variant only (client
+// decision, 2026-12-11). A fixed amount equal to the price left the prize short
+// of free when the shopper's market shows a different currency or local price.
+// Trade-off: a basic discount has no per-order quantity cap, so every unit of
+// the prize in that one order is free. The code is still single-use and locked
+// to the winner. (docs: "Creating the discount".)
 //
 // NOTE on customer targeting: the discount is locked to the winner's Shopify
 // customer (`context: { customers: { add: [gid] } }` on API 2026-10). The
@@ -143,7 +145,7 @@ export async function findOrCreateCustomer({ email, name }) {
 }
 
 // ---- discount -------------------------------------------------------------
-async function createDiscountOnce({ code, customerGid, variant }) {
+async function createDiscountOnce({ code, customerGid }) {
   const now = new Date();
   const startsAt = new Date(now.getTime() - 60 * 1000).toISOString(); // -1 min for clock drift
   const endsAt = new Date(now.getTime() + config.campaign.discountMinutes * 60 * 1000).toISOString();
@@ -158,8 +160,9 @@ async function createDiscountOnce({ code, customerGid, variant }) {
     startsAt,
     endsAt,
     customerGets: {
-      items: { products: { productsToAdd: [variant.productGid] } },
-      value: { discountAmount: { amount: variant.priceStr, appliesOnEachItem: false } },
+      // 100% off, on the prize variant only: free in every market and currency.
+      items: { products: { productVariantsToAdd: [variantGid()] } },
+      value: { percentage: 1.0 },
     },
     [CUSTOMER_FIELD]: { customers: { add: [customerGid] } }, // only the winner can use it
     appliesOncePerCustomer: true,
